@@ -371,6 +371,22 @@ public class GlobalAssetDownloder
         foreach (BundleManifestEntry entry in bundles.Entries)
             result.Add(new Uri($"{_assetsBaseUrl}/{platformString}/{language}/{entry.Hash}/{entry.Name}.unity3d"));
 
+        if (_downloadOptions.ModernAssets)
+        {
+            foreach (MovieManifestEntry entry in movies.Entries)
+                result.Add(new Uri($"{_assetsBaseUrl}/{platformString}/{language}/{entry.Hash}/{entry.Name}.mp4"));
+
+            HashSet<string> seenAwbHashes = [];
+            foreach (SoundManifestEntry entry in sounds.Entries)
+            {
+                if (entry.AwbHash is "" || !seenAwbHashes.Add(entry.AwbHash))
+                    continue;
+                result.Add(new Uri($"{_assetsBaseUrl}/{platformString}/{language}/{entry.AwbHash}/{entry.AwbHash}.awb"));
+            }
+
+            return result;
+        }
+
         foreach (MovieManifestEntry entry in movies.Entries)
         {
             if (entry.EnableSplit)
