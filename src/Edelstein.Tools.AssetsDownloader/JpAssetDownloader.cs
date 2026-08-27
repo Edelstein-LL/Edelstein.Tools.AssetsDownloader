@@ -66,12 +66,15 @@ public class JpAssetDownloader
         AnsiConsole.WriteLine("Retrieving manifest hash...");
 
         string? androidManifestHash = null,
-                iosManifestHash = null;
+                iosManifestHash = null,
+                windowsManifestHash = null;
 
         if (!_downloadOptions.NoAndroid)
-            androidManifestHash = await RetrieveManifestHashAsync(AssetPlatform.Android);
+            androidManifestHash = _downloadOptions.AndroidAssetHash ?? await RetrieveManifestHashAsync(AssetPlatform.Android);
         if (!_downloadOptions.NoIos)
-            iosManifestHash = await RetrieveManifestHashAsync(AssetPlatform.Ios);
+            iosManifestHash = _downloadOptions.IosAssetHash ?? await RetrieveManifestHashAsync(AssetPlatform.Ios);
+        if (!_downloadOptions.NoWindows)
+            windowsManifestHash = _downloadOptions.WindowsAssetHash ?? await RetrieveManifestHashAsync(AssetPlatform.Windows);
 
         await using (StreamWriter sw = new(Path.Combine(_downloadOptions.ExtractedManifestsDirectory.FullName, "hashes.txt"),
             new FileStreamOptions
@@ -91,6 +94,12 @@ public class JpAssetDownloader
             {
                 AnsiConsole.MarkupLine($"iOS manifest hash is [green]{iosManifestHash}[/]");
                 await sw.WriteLineAsync($"iOS manifest hash is {iosManifestHash}");
+            }
+
+            if (!_downloadOptions.NoWindows)
+            {
+                AnsiConsole.MarkupLine($"Windows manifest hash is [green]{windowsManifestHash}[/]");
+                await sw.WriteLineAsync($"Windows manifest hash is {windowsManifestHash}");
             }
         }
 
@@ -150,6 +159,33 @@ public class JpAssetDownloader
             }
         }
 
+        if (!_downloadOptions.NoWindows)
+        {
+            await DownloadManifestAsync(AssetPlatform.Windows, windowsManifestHash!);
+
+            AnsiConsole.WriteLine("Unpacking Windows manifest...");
+
+            string manifestBundleFilePath = Path.Combine(_downloadOptions.DownloadDirectory.FullName,
+                AssetPlatformConverter.ToString(AssetPlatform.Windows),
+                windowsManifestHash!, $"{AssetsConstants.ManifestName}.unity3d");
+
+            AssetsManager assetsManager = new();
+            BundleFileInstance bundleFileInstance = assetsManager.LoadBundleFile(manifestBundleFilePath);
+            AssetsFileInstance assetsFileInstance = assetsManager.LoadAssetsFileFromBundle(bundleFileInstance, 0);
+            AssetsFile assetsFile = assetsFileInstance.file;
+
+            foreach (AssetFileInfo assetFileInfo in assetsFile.GetAssetsOfType(AssetClassID.TextAsset))
+            {
+                AssetTypeValueField baseField = assetsManager.GetBaseField(assetsFileInstance, assetFileInfo);
+
+                string unpackedManifestBundleFilePath = Path.Combine(_downloadOptions.ExtractedManifestsDirectory.FullName,
+                    AssetPlatformConverter.ToString(AssetPlatform.Windows), $"{baseField["m_Name"].AsString}.bytes");
+
+                await using FileStream sw = File.Open(unpackedManifestBundleFilePath, FileMode.Create, FileAccess.Write);
+                await sw.WriteAsync(baseField["m_Script"].AsByteArray);
+            }
+        }
+
         if (!_downloadOptions.NoAndroid)
         {
             AnsiConsole.WriteLine("Decrypting and deserializing Android manifests...");
@@ -178,6 +214,21 @@ public class JpAssetDownloader
 
             AnsiConsole.WriteLine("Starting iOS assets download...");
             await DownloadAssetsAsync(AssetPlatform.Ios, bundles, movies, sounds);
+        }
+
+        if (!_downloadOptions.NoWindows)
+        {
+            AnsiConsole.WriteLine("Decrypting and deserializing Windows manifests...");
+            (BundleManifest bundles, MovieManifest movies, SoundManifest sounds) = await DeserializeManifestsAsync(AssetPlatform.Windows);
+
+            if (!_downloadOptions.NoJsonManifest)
+            {
+                AnsiConsole.WriteLine("Serializing Windows manifests to JSON...");
+                await SerializeManifestsToJsonAsync(AssetPlatform.Windows, bundles, movies, sounds);
+            }
+
+            AnsiConsole.WriteLine("Starting Windows assets download...");
+            await DownloadAssetsAsync(AssetPlatform.Windows, bundles, movies, sounds);
         }
 
         AnsiConsole.WriteLine("Download completed!");
@@ -363,6 +414,22 @@ public class JpAssetDownloader
 
         foreach (BundleManifestEntry entry in bundles.Entries)
             result.Add(new Uri($"{_assetsBaseUrl}/{platformString}/{entry.Hash}/{entry.Name}.unity3d"));
+
+        if (_downloadOptions.ModernAssets)
+        {
+            foreach (MovieManifestEntry entry in movies.Entries)
+                result.Add(new Uri($"{_assetsBaseUrl}/{platformString}/{entry.Hash}/{entry.Name}.mp4"));
+
+            HashSet<string> seenAwbHashes = [];
+            foreach (SoundManifestEntry entry in sounds.Entries)
+            {
+                if (entry.AwbHash is "" || !seenAwbHashes.Add(entry.AwbHash))
+                    continue;
+                result.Add(new Uri($"{_assetsBaseUrl}/{platformString}/{entry.AwbHash}/{entry.AwbHash}.awb"));
+            }
+
+            return result;
+        }
 
         foreach (MovieManifestEntry entry in movies.Entries)
         {

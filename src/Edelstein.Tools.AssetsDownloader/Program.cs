@@ -41,6 +41,15 @@ internal class Program
         Option<string?> assetVersionOption = new("--asset-version",
             () => null,
             "Asset version to use in requests to the API (only ew requires it)");
+        Option<string?> androidAssetHashOption = new("--android-asset-hash",
+            () => null,
+            "Android manifest hash to use directly (bypasses the API call)");
+        Option<string?> iosAssetHashOption = new("--ios-asset-hash",
+            () => null,
+            "iOS manifest hash to use directly (bypasses the API call)");
+        Option<string?> windowsAssetHashOption = new("--windows-asset-hash",
+            () => null,
+            "Windows manifest hash to use directly (bypasses the API call)");
         Option<DownloadScheme> downloadSchemeOption = new(["--download-scheme", "-s"],
             () => DownloadScheme.Jp,
             "Download scheme used by the tool (Global or Jp)");
@@ -62,9 +71,15 @@ internal class Program
         Option<bool> noIosOption = new("--no-ios",
             () => false,
             "Exclude iOS assets from download");
+        Option<bool> noWindowsOption = new("--no-windows",
+            () => false,
+            "Exclude Windows assets from download");
         Option<bool> noJsonManifestOption = new("--no-manifest-json",
             () => false,
             "Exclude generating JSON from manifests");
+        Option<bool> modernAssetsOption = new("--modern-assets",
+            () => false,
+            "Use the modern asset scheme: movies as .mp4, sounds as one .awb per AwbHash (no .acb, no splits)");
         Option<bool> httpOption = new("--http",
             () => false,
             "Use plain HTTP instead of HTTPS");
@@ -74,6 +89,9 @@ internal class Program
             assetsHostOption,
             apiHostOption,
             assetVersionOption,
+            androidAssetHashOption,
+            iosAssetHashOption,
+            windowsAssetHashOption,
             downloadSchemeOption,
             languagesOption,
             extractedManifestsDirOption,
@@ -81,15 +99,19 @@ internal class Program
             parallelDownloadsCountOption,
             noAndroidOption,
             noIosOption,
+            noWindowsOption,
             noJsonManifestOption,
+            modernAssetsOption,
             httpOption
         };
         downloadCommand.AddAlias("d");
 
         downloadCommand.SetHandler(DownloadAsync,
-            new CliDownloadOptionsBinder(assetsHostOption, apiHostOption, assetVersionOption, downloadSchemeOption, languagesOption,
-                extractedManifestsDirOption, downloadDirOption, parallelDownloadsCountOption, noAndroidOption, noIosOption,
-                noJsonManifestOption, httpOption));
+            new CliDownloadOptionsBinder(assetsHostOption, apiHostOption, assetVersionOption,
+                androidAssetHashOption, iosAssetHashOption, windowsAssetHashOption,
+                downloadSchemeOption, languagesOption,
+                extractedManifestsDirOption, downloadDirOption, parallelDownloadsCountOption, noAndroidOption, noIosOption, noWindowsOption,
+                noJsonManifestOption, modernAssetsOption, httpOption));
 
         return downloadCommand;
     }
@@ -147,6 +169,7 @@ internal class Program
         downloadOptions.ExtractedManifestsDirectory.Create();
         downloadOptions.ExtractedManifestsDirectory.CreateSubdirectory(AssetPlatformConverter.ToString(AssetPlatform.Android));
         downloadOptions.ExtractedManifestsDirectory.CreateSubdirectory(AssetPlatformConverter.ToString(AssetPlatform.Ios));
+        downloadOptions.ExtractedManifestsDirectory.CreateSubdirectory(AssetPlatformConverter.ToString(AssetPlatform.Windows));
 
         if (downloadOptions.DownloadScheme is DownloadScheme.Jp)
             await new JpAssetDownloader(downloadOptions).DonwloadAssetsAsync();
